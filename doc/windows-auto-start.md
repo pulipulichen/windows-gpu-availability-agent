@@ -117,6 +117,88 @@ Interpret the results as follows:
 
 The agent probes Windows Plug and Play each time `/` or `/status` is requested, so you can query it again after the GPU driver has initialized.
 
+
+## Alternative setup: Startup folder (`shell:startup`)
+
+Use this method if it is acceptable for the agent to start **after you sign in to Windows**. It is simpler than Task Scheduler, but it does not run before sign-in. For an unattended Windows VM or a monitoring service that must be available immediately after boot, use the recommended Task Scheduler setup above instead.
+
+Do not enable this method and the Task Scheduler method at the same time. Starting two copies can cause a port conflict on TCP `38080`.
+
+### 1. Copy the executable to a permanent location
+
+The example below copies the executable from **Downloads** into your user profile. You do not need to run PowerShell as Administrator.
+
+```powershell
+$sourceExe = Join-Path $env:USERPROFILE 'Downloads\windows-gpu-availability-agent.exe'
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\WindowsGpuAvailabilityAgent'
+$exe = Join-Path $installDir 'windows-gpu-availability-agent.exe'
+
+if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
+    throw "Executable not found: $sourceExe. Update the sourceExe variable to the downloaded file location."
+}
+
+New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+Copy-Item -LiteralPath $sourceExe -Destination $exe -Force
+Unblock-File -LiteralPath $exe
+```
+
+### 2. Add a shortcut to the Startup folder
+
+1. Press **Win + R** to open the Run dialog.
+2. Enter `shell:startup`, then press **Enter**. Windows opens the Startup folder for the currently signed-in user.
+3. In that folder, right-click an empty area and select **New → Shortcut**.
+4. For the shortcut location, browse to the executable copied in the previous step:
+   `%LOCALAPPDATA%\Programs\WindowsGpuAvailabilityAgent\windows-gpu-availability-agent.exe`
+5. Name the shortcut **Windows GPU Availability Agent** and finish the wizard.
+6. (Recommended) Right-click the new shortcut, select **Properties**, and set **Start in** to:
+   `%LOCALAPPDATA%\Programs\WindowsGpuAvailabilityAgent`
+
+The shortcut is now registered for the current Windows user. The agent starts automatically whenever that user signs in.
+
+To monitor only one GPU, open the shortcut's **Properties** and append the `-gpu-id` argument to **Target**, after the executable path. For example:
+
+```text
+"C:\Users\<username>\AppData\Local\Programs\WindowsGpuAvailabilityAgent\windows-gpu-availability-agent.exe" -gpu-id "PCI\VEN_1002&DEV_1638"
+```
+
+Replace `<username>` and the example device ID with the values for your system. Leave the argument out to check all supported adapters.
+
+### 3. Verify startup
+
+Double-click the shortcut once to test it, then run:
+
+```powershell
+curl.exe -i http://127.0.0.1:38080/healthz
+curl.exe -i http://127.0.0.1:38080/status
+```
+
+The endpoint responses have the same meanings described in the Task Scheduler verification section above. You can also sign out and sign in again to confirm that Windows launches the agent automatically.
+
+This method:
+
+- Starts the agent only after the current user signs in.
+- Runs the process under that user's account and permissions.
+- Does not require administrator privileges to create the shortcut.
+- Requires a separate Startup shortcut for each Windows user who needs the agent.
+
+### Update or uninstall this setup
+
+To update the agent, close its running process and replace the executable at:
+
+```text
+%LOCALAPPDATA%\Programs\WindowsGpuAvailabilityAgent\windows-gpu-availability-agent.exe
+```
+
+The existing shortcut does not need to be recreated.
+
+To uninstall this setup, press **Win + R**, enter `shell:startup`, and delete the **Windows GPU Availability Agent** shortcut. Then remove the installation folder if it is no longer needed:
+
+```powershell
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\WindowsGpuAvailabilityAgent'
+Remove-Item -LiteralPath $installDir -Recurse -Force
+```
+
+
 ## Allow access from a monitoring host
 
 By default, the agent listens on `0.0.0.0:38080` and does not require HTTP authentication. If another machine (for example, Home Assistant or a Proxmox host) needs to query it, create a Windows Firewall rule restricted to that machine's IP address.
