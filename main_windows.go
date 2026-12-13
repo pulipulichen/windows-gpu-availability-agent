@@ -10,17 +10,17 @@ import (
 	"time"
 )
 
-var pciPrefix = regexp.MustCompile(`^PCI\\VEN_[0-9A-F]{4}(&DEV_[0-9A-F]{4})?([&\\][A-Z0-9_&\\]+)?$`)
+var pciPrefix = regexp.MustCompile(\`^PCI\\\\VEN_[0-9A-F]{4}(&DEV_[0-9A-F]{4})?([&\\\\][A-Z0-9_&\\\\]+)?$\`)
 
 type statusResponse struct {
-	Status       string    `json:"status"`
-	GPUAvailable bool      `json:"gpuAvailable"`
-	Adapters     []adapter `json:"adapters"`
+	Status       string    \`json:"status"\`
+	GPUAvailable bool      \`json:"gpuAvailable"\`
+	Adapters     []adapter \`json:"adapters"\`
 }
 
 func main() {
 	listen := flag.String("listen", "0.0.0.0:38080", "IPv4 address and port to listen on")
-	gpuID := flag.String("gpu-id", "", "PCI GPU instance ID or prefix (for example PCI\\VEN_10DE&DEV_2204)")
+	gpuID := flag.String("gpu-id", "", "PCI GPU instance ID or prefix (for example PCI\\\\VEN_10DE&DEV_2204)")
 	flag.Parse()
 	selector := strings.ToUpper(strings.TrimSpace(*gpuID))
 	if selector != "" && !pciPrefix.MatchString(selector) {
@@ -48,7 +48,8 @@ func newHandler(selector string) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "running"})
 	})
-	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+
+	statusHandler := func(w http.ResponseWriter, _ *http.Request) {
 		adapters, err := probeAdapters(selector)
 		result := statusResponse{Status: "missing_gpu", Adapters: adapters}
 		code := http.StatusServiceUnavailable
@@ -67,7 +68,12 @@ func newHandler(selector string) http.Handler {
 			}
 		}
 		writeJSON(w, code, result)
-	})
+	}
+
+	// The root URL is a convenient browser entry point; keep /status as the
+	// explicit API endpoint. Both expose the same GPU availability payload.
+	mux.HandleFunc("GET /{$}", statusHandler)
+	mux.HandleFunc("GET /status", statusHandler)
 	return mux
 }
 

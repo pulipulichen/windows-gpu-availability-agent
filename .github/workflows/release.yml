@@ -70,6 +70,14 @@ jobs:
                       $status.gpuAvailable -ne $false -or $null -eq $status.adapters) {
               throw "Unexpected GPU response: $($reply.Content)"
             }
+
+            $rootReply = Invoke-WebRequest "$base/" -SkipHttpErrorCheck -TimeoutSec 10
+            $rootStatus = $rootReply.Content | ConvertFrom-Json
+            if ($rootReply.StatusCode -ne $reply.StatusCode -or
+                $rootStatus.status -ne $status.status -or
+                $rootStatus.gpuAvailable -ne $status.gpuAvailable) {
+              throw "Root endpoint did not mirror /status: $($rootReply.Content)"
+            }
           } finally {
             if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
