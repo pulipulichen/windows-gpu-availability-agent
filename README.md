@@ -1,58 +1,114 @@
 # Windows GPU Availability Agent
 
-在 Windows 開機時啟動，透過 TCP 38080 回報 Windows 是否有已啟動的 PCI 顯示卡。適合從 Proxmox 主機或監控服務檢查 Windows VM 的 GPU 透通狀態。
+A lightweight Windows startup agent that reports whether Windows currently has an operational PCI display adapter. It exposes an HTTP API on TCP port **38080** so a Proxmox host or monitoring service can check the GPU passthrough status of a Windows VM.
 
-## 下載與部署
+## Download and installation
 
-從 [GitHub Releases](https://github.com/pulipulichen/windows-gpu-availability-agent/releases) 下載 `windows-gpu-availability-agent.exe`。這是獨立的 Windows x64 執行檔。雙擊即可先手動試跑，或在 PowerShell 裡執行 `.\windows-gpu-availability-agent.exe`。註冊開機工作前請先關閉手動啟動的程式，避免占用同一埠。
+Download `windows-gpu-availability-agent.exe` from [GitHub Releases](https://github.com/pulipulichen/windows-gpu-availability-agent/releases). The release is a standalone Windows x64 executable.
 
-在下載目錄開啟**系統管理員 PowerShell**，執行以下指令。工作使用 Local Service 帳戶，在系統開機時啟動，即使沒有使用者登入也能回報。
+You can double-click the executable to test it manually, or run it from PowerShell:
+
+```powershell
+.\windows-gpu-availability-agent.exe
+```
+
+Stop any manually started instance before registering the startup task, otherwise it may already be using the same port.
+
+Open **PowerShell as Administrator** in the download directory and run:
 
 ```powershell
 $task = 'Windows GPU Availability Agent'
 $dir = Join-Path $env:ProgramFiles 'WindowsGpuAvailabilityAgent'
 $exe = Join-Path $dir 'windows-gpu-availability-agent.exe'
+
 if ((Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State -eq 'Running') {
     Stop-ScheduledTask -TaskName $task -ErrorAction Stop
 }
+
 New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
 Copy-Item .\windows-gpu-availability-agent.exe -Destination $exe -Force -ErrorAction Stop
 Unblock-File -LiteralPath $exe -ErrorAction Stop
 
-# 如需鎖定透通卡，填入其 PCI 裝置執行個體 ID 或前綴。
+# To monitor a specific passed-through GPU, set its PCI device instance ID or prefix.
 $gpuId = ''
 $action = if ($gpuId) {
     New-ScheduledTaskAction -Execute $exe -Argument "-gpu-id `"$gpuId`""
 } else {
     New-ScheduledTaskAction -Execute $exe
 }
+
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
 Start-ScheduledTask -TaskName $task
 ```
 
-在「裝置管理員 → 顯示卡 → 內容 → 詳細資料 → 裝置執行個體路徑」可找到 ID。若 VM 有多張顯示卡，可將 `$gpuId` 設為例如 `PCI\VEN_10DE&DEV_2684`，或使用完整 ID 識別其中一張。
+The GPU device instance ID is available in **Device Manager → Display adapters → Properties → Details → Device instance path**.
 
-預設監聽 `0.0.0.0:38080`，HTTP 無驗證。跨主機查詢時，請在 Windows 防火牆只允許監控主機 IP 連入 TCP 38080。例如將以下命令的 IP 改成監控主機的位址後執行。只需本機查詢時，可在啟動參數加入 `-listen 127.0.0.1:38080`。
+If the VM has multiple display adapters, set `$gpuId` to a prefix such as `PCI\VEN_10DE&DEV_2684`, or use the full device instance ID to select one specific adapter.
+
+## Configuration
+
+The agent accepts the following command-line flags:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `-listen` | `0.0.0.0:38080` | IPv4 address and TCP port to listen on. |
+| `-gpu-id` | Empty | Optional PCI GPU device instance ID or prefix to monitor. |
+
+By default, the agent listens on `0.0.0.0:38080` and does not require HTTP authentication. For remote monitoring, configure Windows Firewall to allow inbound TCP port 38080 only from the monitoring host. Replace the example IP address below with the actual monitoring host address:
 
 ```powershell
 New-NetFirewallRule -DisplayName 'Windows GPU Availability Agent' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 38080 -RemoteAddress '192.0.2.10'
 ```
 
+For local-only access, start the agent with:
+
+```powershell
+.\windows-gpu-availability-agent.exe -listen 127.0.0.1:38080
+```
+
 ## HTTP API
 
-- `GET /healthz` 回傳 HTTP 200 與 `{"status":"running"}`，表示程式正在執行。
-- `GET /status` 回傳 `ready`（HTTP 200）、`missing_gpu`（HTTP 503）或 `probe_error`（HTTP 503），另包含 `gpuAvailable` 和符合條件的 `adapters` 清單。清單包含裝置 ID、驅動服務及裝置問題代碼，便於排查。
+### `GET /healthz`
+
+Returns HTTP 200 with:
+
+```json
+{
+  "status": "running"
+}
+```
+
+This confirms that the agent process is running. It does not indicate whether a GPU is available.
+
+### `GET /status`
+
+Returns the current GPU availability status:
+
+- `ready` — HTTP 200. At least one matching GPU is started and has a non-basic display driver.
+- `missing_gpu` — HTTP 503. No matching GPU is ready.
+- `probe_error` — HTTP 503. The agent encountered an error while querying Windows Plug and Play, and no GPU was confirmed ready.
+
+The JSON response also includes `gpuAvailable` and an `adapters` array. Each adapter entry reports its device instance ID, driver service, started state, problem code, and readiness.
+
+Example requests:
 
 ```powershell
 curl.exe -i http://127.0.0.1:38080/healthz
 curl.exe -i http://127.0.0.1:38080/status
 ```
 
-每次查詢都透過 Windows Plug and Play 重新列舉目前存在的顯示卡。預設偵測 NVIDIA、AMD 或 Intel 的 PCI 顯示卡。合格的顯示卡須已啟動、沒有 PnP 問題，且使用 Microsoft Basic Display Driver 以外的驅動服務。`ready` 表示 Windows 驅動層已啟動，未測量 VRAM 或驗證 CUDA 等運算工作負載。
+Every `/status` request re-enumerates the currently present display adapters through Windows Plug and Play. By default, the agent checks PCI display adapters from NVIDIA, AMD, and Intel.
 
-## 發布
+A GPU is considered ready when Windows reports that the device is started, has no Plug and Play problem, and uses a driver service other than Microsoft Basic Display Driver. A `ready` result confirms that the Windows driver layer is operational; it does not measure VRAM or validate CUDA or other compute workloads.
 
-更新 `main` 的 `VERSION` 會觸發發行。GitHub 託管的 `windows-2022` runner 會編譯並啟動 EXE 確認兩個 API，再將 EXE 上傳到對應版本的 GitHub Release。手動執行工作流程可重試尚未發布的版本。
+The root path `/` is not an API endpoint. Use `/healthz` or `/status` instead.
+
+## Release process
+
+Pushing a change to `VERSION` on `main` triggers the release workflow. A GitHub-hosted `windows-2022` runner builds the executable, starts it to verify both API endpoints, and uploads the EXE to the matching GitHub Release.
+
+You can also run the workflow manually to retry a version that has not yet been published.
