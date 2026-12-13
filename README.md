@@ -2,6 +2,8 @@
 
 A lightweight Windows startup agent that reports whether Windows currently has an operational PCI display adapter. It exposes an HTTP API on TCP port **38080** so a Proxmox host or monitoring service can check the GPU passthrough status of a Windows VM.
 
+For a step-by-step Windows startup setup, see the [Windows Auto-Start Guide](doc/windows-auto-start.md).
+
 ## Download and installation
 
 Download `windows-gpu-availability-agent.exe` from [GitHub Releases](https://github.com/pulipulichen/windows-gpu-availability-agent/releases). The release is a standalone Windows x64 executable.
