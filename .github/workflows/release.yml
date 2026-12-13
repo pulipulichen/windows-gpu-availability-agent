@@ -1,0 +1,84 @@
+name: Build Windows release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      CGO_ENABLED: '0'
+      GOARCH: amd64
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Build standalone Windows x64 executable
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags="-s -w" -o dist/windows-gpu-availability-agent.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify HTTP API on Windows
+        run: |
+          $exe = Get-Item dist/windows-gpu-availability-agent.exe
+          if ($exe.Length -eq 0) { throw 'Empty executable' }
+          $process = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+            $base = 'http://127.0.0.1:38080'
+            $health = $null
+            for ($i = 0; $i -lt 20; $i++) {
+              if ($process.HasExited) { throw "Agent exited with code $($process.ExitCode)" }
+              try {
+                $health = Invoke-RestMethod "$base/healthz" -TimeoutSec 2
+                break
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if ($health.status -ne 'running') { throw 'Agent health check did not return running' }
+
+            $reply = Invoke-WebRequest "$base/status" -SkipHttpErrorCheck -TimeoutSec 10
+            $status = $reply.Content | ConvertFrom-Json
+            if ($status.status -eq 'ready') {
+              if ($reply.StatusCode -ne 200 -or $status.gpuAvailable -ne $true -or
+                  @($status.adapters | Where-Object { $_.ready }).Count -eq 0) {
+                throw "Unexpected ready response: $($reply.Content)"
+              }
+            } elseif ($status.status -ne 'missing_gpu' -or $reply.StatusCode -ne 503 -or
+                      $status.gpuAvailable -ne $false -or $null -eq $status.adapters) {
+              throw "Unexpected GPU response: $($reply.Content)"
+            }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+
+      - name: Publish EXE to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = (Get-Content VERSION -Raw).Trim()
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid VERSION: $tag" }
+          gh release create $tag dist/windows-gpu-availability-agent.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $tag --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
