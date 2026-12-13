@@ -1,10 +1,9 @@
 # Changelog
 
-## v0.1.1 — 2026-12-13
+## v0.1.2 — 2026-12-13
 
-- Added \`GET /\` as an alias for the GPU status JSON returned by \`GET /status\`, while keeping \`/healthz\` as the process health endpoint.
-- Expanded the Windows release workflow to verify that the root endpoint returns the same status as \`/status\`.
-- Published the updated standalone Windows x64 executable. [Release](https://github.com/pulipulichen/windows-gpu-availability-agent/releases/tag/v0.1.1)
+- Added `GET /` as an alias for the GPU status JSON returned by `GET /status`, while keeping `/healthz` as the process health endpoint.
+- Expanded the Windows release workflow to verify that the root endpoint returns the same status as `/status`.
 
 ## v0.1.0 — 2026-12-13
 
