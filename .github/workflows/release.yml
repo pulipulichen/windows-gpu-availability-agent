@@ -33,12 +33,50 @@ jobs:
           go-version: '1.26.x'
           cache: false
 
+      - name: Generate multi-resolution Windows icon resource
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 simply --icon assets/icon.png --arch amd64 --manifest none
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path rsrc_windows_amd64.syso)) { throw 'Windows icon resource was not generated' }
+
       - name: Build standalone Windows x64 executable
         run: |
           go vet ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go build -trimpath -ldflags="-s -w" -o dist/windows-gpu-availability-agent.exe .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify embedded Windows icon
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 extract --dir dist/resources dist/windows-gpu-availability-agent.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $icon = Get-ChildItem dist/resources -Filter '*.ico' -Recurse | Select-Object -First 1
+          if ($null -eq $icon) { throw 'No embedded Windows icon resource was found in the executable' }
+
+          $bytes = [System.IO.File]::ReadAllBytes($icon.FullName)
+          if ($bytes.Length -lt 6 -or $bytes[0] -ne 0 -or $bytes[1] -ne 0 -or $bytes[2] -ne 1 -or $bytes[3] -ne 0) {
+            throw 'The extracted application icon has an invalid ICO header'
+          }
+          $count = [BitConverter]::ToUInt16($bytes, 4)
+          if ($count -lt 4 -or $bytes.Length -lt (6 + ($count * 16))) {
+            throw "The extracted application icon has an invalid image directory (count: $count)"
+          }
+
+          $sizes = @()
+          for ($i = 0; $i -lt $count; $i++) {
+            $offset = 6 + ($i * 16)
+            $width = [int]$bytes[$offset]
+            $height = [int]$bytes[$offset + 1]
+            if ($width -eq 0) { $width = 256 }
+            if ($height -eq 0) { $height = 256 }
+            if ($width -eq $height) { $sizes += $width }
+          }
+          foreach ($requiredSize in @(16, 32, 48, 256)) {
+            if ($sizes -notcontains $requiredSize) {
+              throw "The embedded icon is missing the required $requiredSize x $requiredSize image. Found: $($sizes -join ', ')"
+            }
+          }
+          Write-Host "Embedded icon verified: $($sizes -join ', ') px"
 
       - name: Verify HTTP API on Windows
         run: |
