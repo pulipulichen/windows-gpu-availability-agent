@@ -2,8 +2,8 @@
 
 ## v0.1.0 — 2026-12-13
 
-- 新增 Windows x64 單檔 EXE 與 TCP 38080 的健康及 GPU 狀態 API。
-- 透過 Windows PnP 檢查已存在且正常啟動的 PCI 顯示卡，可指定透通顯卡的裝置 ID。
-- 新增開機排程部署步驟，以及 GitHub 託管 Windows runner 的編譯、API 驗證和直接發布。[Release](https://github.com/pulipulichen/windows-gpu-availability-agent/releases/tag/v0.1.0)
-- Windows runner 已通過編譯與兩個 API 的驗證，並上傳 6,404,096 位元組的 EXE。此次執行的 Actions artifacts 為 0。[工作流程紀錄](https://github.com/pulipulichen/windows-gpu-availability-agent/actions/runs/49063021212)
-- 仍待在目標 Windows VM 驗證開機排程及實體透通顯卡。
+- Added a standalone Windows x64 executable with health and GPU status APIs on TCP port 38080.
+- Added Windows Plug and Play checks for present PCI display adapters that have started successfully, with support for selecting a passed-through GPU by device instance ID.
+- Added startup-task installation instructions and a GitHub-hosted Windows runner workflow for building, API verification, and direct release publishing. [Release](https://github.com/pulipulichen/windows-gpu-availability-agent/releases/tag/v0.1.0)
+- The Windows runner successfully built the executable, verified both API endpoints, and uploaded the 6,404,096-byte EXE. The workflow run produced no Actions artifacts. [Workflow run](https://github.com/pulipulichen/windows-gpu-availability-agent/actions/runs/49063021212)
+- Startup-task behavior and physical GPU passthrough still need to be verified on the target Windows VM.
