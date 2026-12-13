@@ -50,7 +50,7 @@ Put this in the same directory as `configuration.yaml`:
   scan_interval: 30
   timeout: 5
   sensor:
-    - name: "Windows GPU Status"
+    - name: "VM Steam Windows GPU Status"
       unique_id: windows_gpu_status
       icon: mdi:expansion-card
       value_template: "{{ value_json.status }}"
@@ -106,7 +106,7 @@ The RESTful integration shares each endpoint request across the sensors defined 
 
 Home Assistant creates these entities (entity IDs can be adjusted in the entity settings):
 
-- `sensor.windows_gpu_status` — agent-reported GPU status, such as `ready` or `missing_gpu`. Its attributes include `gpuAvailable` and the full `adapters` array.
+- `sensor.vm_steam_windows_gpu_status` — agent-reported GPU status, such as `ready` or `missing_gpu`. Its attributes include `gpuAvailable` and the full `adapters` array.
 - `sensor.windows_gpu_problem_code` — the first adapter's Windows problem code, or `no_adapter` when no adapter is reported.
 - `sensor.windows_gpu_adapter_count` — number of adapters reported by the agent.
 - `binary_sensor.windows_gpu_available` — whether the agent reports GPU availability.
@@ -131,6 +131,6 @@ Then call the `rest.reload` action in Home Assistant. A full Home Assistant rest
 - Check `http://WINDOWS_IP:38080/healthz` first. If it cannot be reached, check that the agent is running and that Windows Firewall allows TCP port `38080` from the Home Assistant host.
 - Check `http://WINDOWS_IP:38080/status` for the JSON GPU report.
 - If `binary_sensor.windows_gpu_agent_running` is `on` while `binary_sensor.windows_gpu_available` is `off`, the agent is running but Windows is not reporting an available GPU.
-- Inspect the `adapters` attribute on `sensor.windows_gpu_status` for each adapter's `instanceId`, `service`, `started`, `problemCode`, and `ready` values.
+- Inspect the `adapters` attribute on `sensor.vm_steam_windows_gpu_status` for each adapter's `instanceId`, `service`, `started`, `problemCode`, and `ready` values.
 
 See the [Home Assistant RESTful integration documentation](https://www.home-assistant.io/integrations/rest/).
